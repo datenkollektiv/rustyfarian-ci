@@ -1,6 +1,6 @@
 ---
 topic: ci
-version: 1.0.0
+version: 1.1.0
 ---
 
 # Convention: CI
@@ -101,12 +101,48 @@ jobs:
 
 ## Jobs and Recipes
 
-- Every job that is not a `uses:` job has exactly one `run:` step: `just ci-<name>`, so local == CI.
+- Every `run:` step of a job that is not a `uses:` job is `just ci-<name>`, so local == CI; arguments follow (`just ci-idf "$CHIP"`).
+- A job has one such step, several only as stages (below), or none when all its steps are `uses:`.
 - `codeql.yml` is exempt: its steps are all `uses:`, so it has no `run:` step.
 - No `cargo`, `rustup` or install commands in YAML; setup goes through `uses:` steps.
 - No `curl … | bash` or `| sh` installs anywhere; prebuilt tools come from `taiki-e/install-action`.
 - Every non-`uses:` job sets `timeout-minutes`.
 - The `ci-<name>` recipes themselves belong to the `just` topic.
+
+### Staged Jobs
+
+A job whose shell work must run both before and after an action that exists only as an action splits its recipe into stages:
+
+- Every `run:` step calls the same `just ci-<name> <stage>`; `<stage>` is a literal word, one per step (`prepare`, `check`).
+- Further arguments follow the stage; step outputs reach them through `env:`.
+- No two `run:` steps are adjacent: work with no action between it belongs in one stage.
+- Not checked, but binding: a stage exists only for the action that follows or precedes it, never to split a recipe.
+
+rustyfarian-rgb-clock's `wokwi` job: the simulator exists only as `wokwi/wokwi-ci-action`, and the verdict comes after the screenshot upload.
+
+```yaml
+    steps:
+      - uses: actions/checkout@v7
+      - uses: extractions/setup-just@v4
+      - uses: actions/download-artifact@v8            # the `build` job's firmware
+      - run: just ci-wokwi prepare                    # firmware in place, screenshots/
+      - uses: wokwi/wokwi-ci-action@v1
+        id: wokwi-startup
+        continue-on-error: true
+        with: { scenario: wokwi/test-startup.yaml, … }
+      - uses: wokwi/wokwi-ci-action@v1
+        id: wokwi-frames
+        continue-on-error: true
+        with: { scenario: wokwi/test-rainbow-frames.yaml, … }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: wokwi-screenshots, path: screenshots/ }
+      - run: just ci-wokwi check "$STARTUP" "$FRAMES"   # verdict from the step outcomes
+        if: always()
+        env:
+          STARTUP: ${{ steps.wokwi-startup.outcome }}
+          FRAMES: ${{ steps.wokwi-frames.outcome }}
+```
 
 ## Path Filters
 
@@ -207,7 +243,7 @@ Each repo wraps this in `just act job=""`, which applies the mapping when `RUSTY
 | A06 | Toolchain setup only through the `setup-*@v1` actions                         | Rust types |
 | A07 | Xtensa, ESP-IDF and AVR pins match, wherever a workflow sets them             | Rust types |
 | A08 | esp, IDF and AVR jobs key the cargo cache by toolchain (and IDF, sdkconfig)   | Rust types |
-| A09 | Every non-`uses:` job outside `codeql.yml` has one `run:`, `just ci-<name>`   | all        |
+| A09 | Every `run:` outside `codeql.yml` is `just ci-<name>`; several only as stages | all        |
 | A10 | No `curl … \| bash` or `\| sh` anywhere in `.github/**`                       | all        |
 | A11 | Every non-`uses:` job sets `timeout-minutes`                                  | all        |
 | A12 | Every `paths:` filter has `justfile`, and `.cargo/config.toml` if it exists   | all        |
