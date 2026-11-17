@@ -261,33 +261,34 @@ Public repos only.
 
 Text comparisons ignore whitespace: line wrapping and spacing around `—` do not count as drift.
 
-| ID  | Check                                                                    | Applies to |
-|:----|:-------------------------------------------------------------------------|:-----------|
-| C01 | Title is `# Rustyfarian <Name>`                                          | all        |
-| C02 | Banner block directly under the title: centred, `docs/*.png`, width 720  | public     |
-| C03 | Banner image file exists                                                 | public     |
-| C04 | Required badges present, in order, before any extra badge                | all        |
-| C05 | Every workflow badge points at an existing `.github/workflows/` file     | all        |
-| C06 | License badge reads `MIT/Apache-2.0`, or the repo's entry in Licence exceptions, and links `#license` | all |
-| C07 | Rust badge label matches the derived `<msrv>`                            | Rust types |
-| C08 | Pitch paragraph follows the badges                                       | all        |
-| C09 | AI note text matches, and sits in the intro after the pitch              | all        |
-| C10 | Vision is the first H2; Philosophy, then Family follow where present     | all        |
-| C11 | Philosophy opens with the shared sentence                                | Rust types |
-| C12 | Family block matches, allowing only the permitted per-repo edits         | all        |
-| C13 | Family edges are true: solid exactly when the Cargo dependency exists; friend edges optional | all |
-| C14 | `library` has a `## Crates` section                                      | library    |
-| C15 | An H2 starting with `Development` exists                                 | all        |
-| C16 | `## License` is the last H2, its text matches (or the repo's entry in Licence exceptions), and nothing follows it | all |
-| C17 | `LICENSE-MIT` and `LICENSE-APACHE` exist and no bare `LICENSE`, or the repo's entry in Licence exceptions | all |
-| C18 | Every manifest `license` is `MIT OR Apache-2.0`, or the repo's entry in Licence exceptions | all |
-| C19 | `AGENTS.md` exists                                                       | all        |
-| C20 | Topics include the core set for the repo's type                         | public     |
-| C21 | Wiki and Projects are off                                                | public     |
-| C22 | Description is set and no narrower than the README                       | public     |
-| C23 | GitHub licence is `MIT` or `Apache-2.0`, or the repo's entry in Licence exceptions; not `NOASSERTION` | public |
-| C24 | Pitch claims no narrower scope than the Crates section and declared chips | Rust types |
+| ID  | Check                                                                           | Applies to |
+|:----|:--------------------------------------------------------------------------------|:-----------|
+| C01 | Title is `# Rustyfarian <Name>`                                                 | all        |
+| C02 | Banner block directly under the title: centred, `docs/*.png`, width 720         | public     |
+| C03 | Banner image file exists                                                        | public     |
+| C04 | Required badges present, in order, before any extra badge                       | all        |
+| C05 | Every workflow badge points at an existing `.github/workflows/` file            | all        |
+| C06 | License badge reads `MIT/Apache-2.0`, or its exception, and links `#license`    | all        |
+| C07 | Rust badge label matches the derived `<msrv>`                                   | Rust types |
+| C08 | Pitch paragraph follows the badges                                              | all        |
+| C09 | AI note text matches, and sits in the intro after the pitch                     | all        |
+| C10 | Vision is the first H2; Philosophy, then Family follow where present            | all        |
+| C11 | Philosophy opens with the shared sentence                                       | Rust types |
+| C12 | Family block matches, allowing only the permitted per-repo edits                | all        |
+| C13 | Family edges: solid exactly for a Cargo dependency; friend edges optional       | all        |
+| C14 | `library` has a `## Crates` section                                             | library    |
+| C15 | An H2 starting with `Development` exists                                        | all        |
+| C16 | `## License` is the last H2, nothing follows, text matches (or its exception)   | all        |
+| C17 | `LICENSE-MIT` and `LICENSE-APACHE` exist, no bare `LICENSE`; or its exception   | all        |
+| C18 | Every manifest `license` is `MIT OR Apache-2.0`, or its exception               | all        |
+| C19 | `AGENTS.md` exists                                                              | all        |
+| C20 | Topics include the core set for the repo's type                                 | public     |
+| C21 | Wiki and Projects are off                                                       | public     |
+| C22 | Description is set and no narrower than the README                              | public     |
+| C23 | GitHub licence is `MIT`, `Apache-2.0` or its exception; never `NOASSERTION`     | public     |
+| C24 | Pitch claims no narrower scope than the Crates section and declared chips       | Rust types |
 
 "Rust types" means `library` and `firmware`.
 "public" means every repo without the `private` modifier.
+"Or its exception" means the repo's entry in Licence exceptions.
 Check IDs are stable: retire an ID rather than renumber, so skill and history keep pointing at the same rule.

@@ -1,6 +1,6 @@
 ---
 topic: bench
-version: 1.0.0
+version: 1.3.0
 ---
 
 # Convention: Bench
@@ -23,7 +23,7 @@ The skill's helper reads this block; change a value here and every repo is check
 
 ```toml
 [family]
-pin = "v0.5.0"                                    # rustyfarian-bench release every consumer pins
+pin = "v0.6.0"                                    # rustyfarian-bench release every consumer pins
 chip_tokens = ["c3", "c6", "s3", "esp32"]         # the only chip tokens in example names
 example_name = '^[A-Za-z0-9][A-Za-z0-9_-]*$'      # remote runs reject anything else
 reject_core = ['PANIC', 'panicked', 'Guru Meditation', 'abort\(\)', 'WDT']
@@ -34,6 +34,10 @@ recipes = ["bench", "bench-list", "bench-detect"]
 chip = "esp32c3"
 board = "ESP32-C3 SuperMini"
 
+[catalogue.c3-rotary]
+chip = "esp32c3"
+board = "ESP32-C3 SuperMini"
+
 [catalogue.c3-mini1]
 chip = "esp32c3"
 board = "ESP32-C3-DevKitM-1 (ESP32-C3-MINI-1)"
@@ -41,6 +45,10 @@ board = "ESP32-C3-DevKitM-1 (ESP32-C3-MINI-1)"
 [catalogue.c6]
 chip = "esp32c6"
 board = "ESP32-C6-DevKitC-1"
+
+[catalogue.c6-xiao]
+chip = "esp32c6"
+board = "Seeed Studio XIAO ESP32-C6"
 
 [catalogue.s3]
 chip = "esp32s3"
@@ -69,6 +77,17 @@ board = "Arduino Nano (ATmega328P)"
 - A second board of a chip gets a suffix: `<key>-<board>` (`s3-heltec`, `esp32-feather`); add it to the catalogue first.
 - A board's `name` starts with the catalogue board name; the repo's wiring may follow (`ESP32-C6-DevKitC-1, 12-LED ring on GPIO18`).
 - One key names one board: "board A / board B" under one key is two catalogue entries.
+- A second rig of the same board model gets a purpose suffix: `<key>-<rig>` (`c3-rotary`), with the same catalogue board name; add it to the catalogue first.
+
+## Rigs
+
+- Wire each rig as fully as its pins allow, so no check waits for a rewire and the unattended half runs unattended.
+- Fit only parts that stay quiet with nobody at the bench; a noisy part (a PIR) plugs in for the attended run.
+- When parts compete for pins, split them across rigs instead of rewiring between checks; a rig of another board of the same chip counts.
+- A jumper from a supply to a pin that may carry a fitted button goes through 1 kΩ, so pressing the button cannot short the supply to GND (rustyfarian-power `esp32-feather/ext1-wake`, GPIO 4).
+- A rig's page is `bench/<key>/README.md`.
+- A rig's page names every fitted part, because a fitted module also shows in its deep-sleep current figure.
+- With more than one rig of a chip attached, pass `--port`, or pin each by its `mac` in `bench.local.toml` (needs the release after v0.6.0), because detection resets every port.
 
 ## Pinning and Wiring
 
@@ -97,8 +116,9 @@ board = "Arduino Nano (ATmega328P)"
 ## Boards, MACs and Results
 
 - No `mac` in the committed `bench.toml`: results are git-ignored because they record MACs, so a committed MAC defeats that.
-- A board that must be pinned by MAC is pinned in a git-ignored `bench.local.toml` once the runner supports it (open upstream request); until then the pin stays out of the repo.
-- `bench/*/logs/` and `bench/*/results.jsonl` are git-ignored.
+- A board that must be pinned by MAC is pinned in `bench/bench.local.toml`, never in `bench.toml`.
+- `bench.local.toml` needs the rustyfarian-bench release after v0.6.0.
+- `bench/*/logs/`, `bench/*/results.jsonl` and `bench/bench.local.toml` are git-ignored.
 
 ## Recording a Pass
 
@@ -116,7 +136,7 @@ A repo adopting the bench needs, in this order:
 2. One directory per board with its checks; integration apps start with a boot check and one check per user-visible behaviour.
 3. `bench/README.md` with usage and the "Last full pass" table.
 4. The justfile recipes and the family `pin`.
-5. The `.gitignore` lines for logs and results.
+5. The `.gitignore` lines for logs, results and `bench/bench.local.toml`.
 6. The ADR and the `AGENTS.md` mention.
 
 ## Checks
@@ -135,10 +155,12 @@ A repo adopting the bench needs, in this order:
 | B10 | Example names match the family `example_name`                                  | consumer   |
 | B11 | Chip tokens in example names are family `chip_tokens` only                     | consumer   |
 | B12 | ESP boards: every `reject` has `reject_core`; windows have `reject_reboot`     | consumer   |
-| B13 | Every step without `confirm` sets `arm = false` (commented `reset` steps excepted) | consumer |
+| B13 | Steps without `confirm` set `arm = false` (commented `reset` steps excepted)    | consumer   |
 | B14 | Every `confirm` is a question                                                  | consumer   |
 | B15 | `say` is imperative for actions, a statement for judged facts (judged)         | consumer   |
 | B16 | No check file mixes remote-safe and local-only steps                           | consumer   |
+| B17 | `bench/bench.local.toml` is git-ignored                                        | consumer   |
+| B18 | Each rig page names every fitted part (judged)                                 | consumer   |
 
 "consumer" means a repo with `bench/`; a repo without it reports "no bench/ yet" and *A First Bench*.
 Check IDs are stable: retire an ID rather than renumber.
