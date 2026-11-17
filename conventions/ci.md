@@ -1,6 +1,6 @@
 ---
 topic: ci
-version: 1.1.0
+version: 1.5.0
 ---
 
 # Convention: CI
@@ -60,6 +60,11 @@ jobs:
 - `check` is one of `fmt`, `clippy`, `test`, `deny`, `audit`; the workflow installs `rustfmt`, `clippy`, `cargo-deny` or `cargo-audit` as needed.
 - Callers own triggers, `permissions: contents: read` and `concurrency` — every workflow, not only callers.
 - `audit.yml` adds `schedule: - cron: "0 6 * * 1"`.
+- `deny.toml` ignores an advisory only when no fixed version exists, by ID, with a comment naming the dependency chain and when to review it.
+- Every repo with the ESP-IDF tier ignores RUSTSEC-2026-0543 (`chrono` unmaintained), because `esp-idf-sys` pulls it in through `build-time`, a build-time proc macro with no runtime use.
+- That ignore sits in `[advisories] ignore` of `deny.toml`; its comment names the `esp-idf-sys` version it was last checked against.
+- It is reviewed at every `esp-idf-sys` version bump with `cargo tree -i chrono --target all`.
+- It is removed once `esp-idf-sys` drops `build-time` or `build-time` drops `chrono`, so the tree no longer lists `chrono`.
 - A caller's `env:` does not reach a called workflow; pass the toolchain via the `toolchain` input (default `stable`), exported as `RUSTUP_TOOLCHAIN`.
 - `host-checks.yml` takes `timeout-minutes` (default 20), because a `uses:` job cannot set it.
 - In the Checks UI a called job shows as `<caller job> / <check>`, e.g. `fmt / fmt`.
@@ -107,6 +112,9 @@ jobs:
 - No `cargo`, `rustup` or install commands in YAML; setup goes through `uses:` steps.
 - No `curl … | bash` or `| sh` installs anywhere; prebuilt tools come from `taiki-e/install-action`.
 - Every non-`uses:` job sets `timeout-minutes`.
+- Every ESP32-family chip and tier a crate supports links at least one example in a cross-target job; type-checking alone does not count.
+- AVR and STM32 are optional platforms: a repo may build, check or link them in CI, and never fails a check for leaving them out.
+- A function can stay declared in the SDK headers, so `cargo check` passes, and still not be built under a Kconfig option; only a link shows it (rustyfarian-power bug 001, the ESP32 IDF tier).
 - The `ci-<name>` recipes themselves belong to the `just` topic.
 
 ### Staged Jobs
@@ -117,6 +125,9 @@ A job whose shell work must run both before and after an action that exists only
 - Further arguments follow the stage; step outputs reach them through `env:`.
 - No two `run:` steps are adjacent: work with no action between it belongs in one stage.
 - Not checked, but binding: a stage exists only for the action that follows or precedes it, never to split a recipe.
+- An action whose failure must not stop the later steps carries an `id` and `continue-on-error: true`; the job then ends with a verdict stage.
+- The verdict stage gets each such step's `outcome` through `env:` and exits non-zero unless every one is `success`; `conclusion` is no use, because `continue-on-error` turns it into `success`.
+- The verdict step is the last step, runs with `if: always()` and never carries `continue-on-error`, so no upload or cleanup step can mask it.
 
 rustyfarian-rgb-clock's `wokwi` job: the simulator exists only as `wokwi/wokwi-ci-action`, and the verdict comes after the screenshot upload.
 
@@ -255,5 +266,7 @@ Each repo wraps this in `just act job=""`, which applies the mapping when `RUSTY
 | A18 | Required status checks use the `<job> / <check>` names                        | all        |
 | A19 | Every `just ci-<name>` a workflow calls exists in the justfile                | all        |
 | A20 | No root `channel = "esp"` toolchain pin while Dependabot updates `cargo`      | Rust types |
+| A21 | Every supported ESP chip and tier links at least one example in CI            | Rust types |
+| A22 | A staged job ends in a verdict step fed by every step `outcome`               | with staged jobs |
 
 "public" and "private" follow card.md; Check IDs are stable: retire an ID rather than renumber.

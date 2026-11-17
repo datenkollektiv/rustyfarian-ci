@@ -92,7 +92,8 @@ On a fresh remote, push `main` and the `v1` tag first; until then those five job
 Every release gets a new immutable `vX.Y.Z` tag and moves the major tag callers pin; never re-point a `vX.Y.Z` tag.
 Patch for fixes, minor for new actions, inputs or changed defaults, a new major (`v2`) for breaking changes.
 `just release` tags `origin/main` with both as annotated tags and pushes them after one confirmation.
-It refuses a dirty tree, a branch other than `main`, a `main` that differs from `origin/main`, and an existing version tag.
+It refuses a branch other than `main`, a `main` that differs from `origin/main`, and an existing version tag.
+A dirty tree is allowed; the uncommitted paths are listed before the prompt, since they are not part of the tag.
 
 ```sh
 just release 1.1.0

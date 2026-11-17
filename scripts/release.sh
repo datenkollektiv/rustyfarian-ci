@@ -17,10 +17,6 @@ if [ "$(git branch --show-current)" != main ]; then
     echo "release: check out main first" >&2
     exit 1
 fi
-if [ -n "$(git status --porcelain)" ]; then
-    echo "release: working tree is not clean" >&2
-    exit 1
-fi
 
 # --force: the moving major tag differs from the local copy after every release.
 git fetch --quiet --tags --force origin
@@ -37,6 +33,12 @@ fi
 previous="$(git rev-parse --quiet --verify "refs/tags/$major^{commit}" || echo none)"
 echo "Tag $tag at $(git log -1 --format='%h %s' HEAD)"
 echo "Move $major: ${previous:0:7} -> ${head:0:7}"
+# A dirty tree is allowed: tags point at the commit, so local edits are never released.
+dirty="$(git status --porcelain)"
+if [ -n "$dirty" ]; then
+    echo "Note: uncommitted changes stay local and are NOT part of $tag:"
+    printf '%s\n' "$dirty" | sed 's/^/    /'
+fi
 read -r -p "Push both tags to origin? [y/N] " answer
 if ! [[ "$answer" =~ ^[yY]$ ]]; then
     echo "release: aborted, nothing tagged"

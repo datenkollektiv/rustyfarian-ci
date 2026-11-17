@@ -1,6 +1,6 @@
 ---
 topic: just
-version: 1.0.0
+version: 1.3.0
 ---
 
 # Convention: just Recipe Contract
@@ -54,6 +54,7 @@ Repo types (`library`, `firmware`, `python-tool`) and the `private` modifier are
 
 - `setup [component]` installs toolchains and tools a fresh clone needs, idempotent; `component` selects a part (`esp`, `hal`, `avr`, `tools`).
 - No `setup-*` siblings (`setup-toolchain`, `setup-avr`): they are components of `setup`.
+- AVR and STM32 toolchains are optional: `setup` may install them as a component, and an install hint is enough.
 - `doctor` reports what is missing and how to install it; it changes nothing.
 
 ## Structure
@@ -79,6 +80,20 @@ Repos with a `flash` recipe:
 
 - Chip selection is a recipe parameter named `chip` (`build-hal chip="c6":`, called as `just build-hal c3`), never one recipe per chip (`flash-hal-c3`).
 - `ci-<job>` recipes named after a workflow job (`ci-c3`) are exempt; the job id decides their name.
+
+## Examples
+
+Repos with device examples:
+
+- `build-all-examples` builds and links every example of every ESP tier on its chip, and flashes nothing.
+- AVR and STM32 examples are optional in it: a repo may include them, and never must.
+- It is the shared release-gate name, because `cargo check` cannot see an SDK function ESP-IDF declares but does not build (rustyfarian-power bug 001).
+- An optional `filter=""` parameter may narrow it to an example-name prefix (network's form).
+- The release gate skips it only on an explicit opt-out (power's `RELEASE_SKIP_EXAMPLES=1`), for local iteration.
+- A gate run that passes every step on a clean tree, with no opt-out, writes the HEAD commit to `var/release/gate-passed`; every other run deletes that file and reports what it skipped.
+- Every `release-publish*` recipe first refuses to publish unless `var/release/gate-passed` names HEAD and the tree is clean.
+- So a commit after the gate, or a run with an opt-out, needs a full gate run before anything is published.
+- It stays out of `verify`, which is host-only; CI links examples through [ci.md](ci.md) A21.
 
 ## RAM Disk and Shared Scripts
 
@@ -165,6 +180,9 @@ Repos that talk to a broker use network's recipe names:
 | J23 | `semver`, `release-dry-run` and `release-publish` exist                        | library    |
 | J24 | `lint`, `typecheck`, `lock` exist; `verify` is `lint fmt-check typecheck test` | python-tool |
 | J25 | MQTT recipes use the contract names                                            | with MQTT  |
+| J26 | `build-all-examples` builds and links every ESP example, no flashing          | with examples |
+| J27 | `release-publish*` refuses without `var/release/gate-passed` for HEAD         | library |
 
 "with flash" means repos with a `flash` recipe; "with OTA" means repos with any `ota-*` recipe; "with MQTT" means repos with any `mqtt-*` recipe.
+"with examples" means Rust repos with examples for an ESP32-family target, `library` or `firmware`.
 Check IDs are stable: retire an ID rather than renumber.
