@@ -1,0 +1,76 @@
+name: Release smoke
+
+# Releases the blink fixture's host binary as a dry run: release-binaries.yml builds and packages
+# all three targets as workflow artifacts (no tag, no attestation, no GitHub Release), then
+# scripts/install.sh installs the matching archive on each native runner.
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "fixtures/blink/**"
+      - ".github/workflows/release-binaries.yml"
+      - ".github/workflows/release-smoke.yml"
+      - "scripts/install.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "justfile"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "fixtures/blink/**"
+      - ".github/workflows/release-binaries.yml"
+      - ".github/workflows/release-smoke.yml"
+      - "scripts/install.sh"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "justfile"
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+# Read-only on every trigger: the dry run skips the only job that needs more.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-smoke-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    uses: ./.github/workflows/release-binaries.yml
+    with:
+      binary: blink
+      extra-files: README.md LICENSE
+      dry-run: true
+
+  install:
+    name: install ${{ matrix.target }}
+    needs: release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-latest, target: aarch64-apple-darwin }
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup just
+        uses: extractions/setup-just@v4
+
+      - name: Download archive
+        uses: actions/download-artifact@v8
+        with:
+          name: release-${{ matrix.target }}
+          path: dist
+
+      - name: Run just ci-install
+        run: just ci-install dist

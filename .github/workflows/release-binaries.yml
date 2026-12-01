@@ -1,0 +1,206 @@
+name: Release binaries
+
+# Reusable release (rustyfarian-cli ADR-009): build one binary on a native runner per target,
+# package `<binary>-vX.Y.Z-<target>.tar.gz` plus `.sha256`, attest the archives and create the GitHub Release.
+# Callers trigger on `v<major>.<minor>.<patch>` tags only and keep their own `name:`, triggers and concurrency.
+#
+# No top-level `permissions:` on purpose: `verify` and `build` take `contents: read`, and `release`
+# inherits what the calling job grants (`contents: write`, `id-token: write`, `attestations: write`).
+# A dry-run caller grants `contents: read` only, which a job-level request here would make invalid.
+
+on:
+  workflow_call:
+    inputs:
+      binary:
+        description: Name of the binary target to release; exactly one workspace package must own it
+        type: string
+        required: true
+      extra-files:
+        description: Space-separated files copied into each archive next to the binary
+        type: string
+        required: false
+        default: README.md LICENSE-MIT LICENSE-APACHE
+      dry-run:
+        description: Build and package only, as workflow artifacts; no tag needed, no attestation, no Release
+        type: boolean
+        required: false
+        default: false
+      toolchain:
+        description: Rust toolchain; exported as RUSTUP_TOOLCHAIN so it overrides a repo's rust-toolchain.toml
+        type: string
+        required: false
+        default: stable
+      timeout-minutes:
+        description: Timeout of each build job
+        type: number
+        required: false
+        default: 30
+    outputs:
+      tag:
+        description: The released tag (`vX.Y.Z`); in a dry run, `v` plus the Cargo.toml version
+        value: ${{ jobs.verify.outputs.tag }}
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      package: ${{ steps.meta.outputs.package }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # Fails before any build when the tag is not vX.Y.Z or differs from the Cargo.toml version.
+      - name: Check tag against Cargo.toml
+        id: meta
+        env:
+          BINARY: ${{ inputs.binary }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$BINARY" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; then
+            echo "::error::invalid binary name '$BINARY'"; exit 1
+          fi
+          owners="$(cargo metadata --no-deps --format-version 1 | jq -c --arg bin "$BINARY" \
+            '[.packages[] | select(any(.targets[]; .name == $bin and (.kind | index("bin")))) | {name, version}]')"
+          if [ "$(jq length <<<"$owners")" != 1 ]; then
+            echo "::error::expected exactly one workspace package with a binary '$BINARY', found: $owners"; exit 1
+          fi
+          package="$(jq -r '.[0].name' <<<"$owners")"
+          version="$(jq -r '.[0].version' <<<"$owners")"
+          if [ "$DRY_RUN" = true ]; then
+            tag="v$version"
+          else
+            if [ "$REF_TYPE" != tag ] || ! [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "::error::release-binaries runs on vX.Y.Z tags only (got $REF_TYPE '$REF_NAME')"; exit 1
+            fi
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "::error::tag $REF_NAME does not match $package version $version in Cargo.toml"; exit 1
+            fi
+            tag="$REF_NAME"
+          fi
+          {
+            echo "tag=$tag"
+            echo "package=$package"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.target }}
+    needs: verify
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Native runners only: no cross-compilation. The Linux builds are static musl binaries.
+          - { runner: macos-latest, target: aarch64-apple-darwin }
+          - { runner: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+    env:
+      CARGO_TERM_COLOR: always
+      # A caller's .cargo/config.toml may move the target dir; the package step needs a known place.
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      RUSTUP_TOOLCHAIN: ${{ inputs.toolchain }}
+      BINARY: ${{ inputs.binary }}
+      PACKAGE: ${{ needs.verify.outputs.package }}
+      TAG: ${{ needs.verify.outputs.tag }}
+      TARGET: ${{ matrix.target }}
+      EXTRA_FILES: ${{ inputs.extra-files }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # C code (ring) needs a musl C compiler; cc-rs would otherwise look for <arch>-linux-musl-gcc.
+      - name: Install musl-tools
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          echo "CC_${TARGET//-/_}=musl-gcc" >> "$GITHUB_ENV"
+
+      # No cargo cache: a release build never restores artifacts another run wrote.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ inputs.toolchain }}
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target "$TARGET" --package "$PACKAGE" --bin "$BINARY"
+
+      - name: Package
+        env:
+          # Keep macOS tar from adding ._ AppleDouble entries.
+          COPYFILE_DISABLE: "1"
+        run: |
+          set -euo pipefail
+          stem="$BINARY-$TAG-$TARGET"
+          mkdir -p "dist/$stem"
+          cp "$CARGO_TARGET_DIR/$TARGET/release/$BINARY" "dist/$stem/"
+          read -ra files <<<"$EXTRA_FILES"
+          for file in "${files[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "::error::extra file '$file' not found"; exit 1
+            fi
+            cp "$file" "dist/$stem/"
+          done
+          cd dist
+          tar -czf "$stem.tar.gz" "$stem"
+          rm -r "$stem"
+          shasum -a 256 "$stem.tar.gz" > "$stem.tar.gz.sha256"
+          cat "$stem.tar.gz.sha256"
+
+      - name: Upload archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: [verify, build]
+    if: ${{ !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download archives
+        uses: actions/download-artifact@v8
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: dist/*.tar.gz
+
+      # A re-run after a failed build completes the existing Release instead of re-tagging.
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --title "$TAG" --generate-notes
+          fi

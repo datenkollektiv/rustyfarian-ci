@@ -18,7 +18,10 @@ The family conventions live in [`conventions/`](conventions/), indexed by [`CONV
 - `.github/actions/setup-avr` — composite action: `avr-gcc` and the pinned AVR nightly.
 - `.github/workflows/smoke-targets.yml` — builds the blink fixture on all 9 family targets (4 esp-hal, 4 ESP-IDF, AVR).
 - `.github/workflows/host-smoke.yml` — calls `host-checks.yml` for all five checks and runs `setup-rust-just` directly.
-- `fixtures/` — the blink smoke fixture: a host-tested `embedded-hal` library and one firmware crate per runtime.
+- `.github/workflows/release-binaries.yml` — reusable workflow; builds one binary for three targets on native runners and publishes the GitHub Release.
+- `.github/workflows/release-smoke.yml` — releases the blink fixture's host binary as a dry run and installs it with `scripts/install.sh`.
+- `scripts/install.sh` — family install script: a pinned, checksum-verified release binary into `~/.local/bin`.
+- `fixtures/` — the blink smoke fixture: a host-tested `embedded-hal` library with a host binary, and one firmware crate per runtime.
 
 ## Usage
 
@@ -32,6 +35,74 @@ jobs:
 
 The calling repo provides the `just ci-clippy` recipe.
 Caller rules, pins and templates: [`conventions/ci.md`](conventions/ci.md).
+
+## Release binaries
+
+`release-binaries.yml` implements rustyfarian-cli ADR-009 for any family tool binary.
+
+```yaml
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    permissions:
+      contents: write       # create the GitHub Release
+      id-token: write       # sign the attestation
+      attestations: write   # store it
+    uses: datenkollektiv/rustyfarian-ci/.github/workflows/release-binaries.yml@v1
+    with:
+      binary: rustyfarian-cli
+```
+
+| Input | Default | Meaning |
+|:------|:--------|:--------|
+| `binary` | required | Binary target; exactly one workspace package must own it |
+| `extra-files` | `README.md LICENSE-MIT LICENSE-APACHE` | Space-separated files added to each archive |
+| `dry-run` | `false` | Build and package as workflow artifacts only: no tag, attestation or Release |
+| `toolchain` | `stable` | Rust toolchain, exported as `RUSTUP_TOOLCHAIN` |
+| `timeout-minutes` | `30` | Timeout of each build job |
+
+- The tag filter matches `v1.2.3` only, never the moving `v1`; the workflow checks the tag again and fails on anything else.
+- `verify` fails before any build when the tag differs from the owning package's `Cargo.toml` version.
+- One build job per target on its native runner: `aarch64-apple-darwin` (`macos-latest`, ARM64), `x86_64-unknown-linux-musl` (`ubuntu-latest`), `aarch64-unknown-linux-musl` (`ubuntu-24.04-arm`).
+- The Linux jobs install `musl-tools` and set `CC_<target>=musl-gcc`, so `ring` compiles; the binaries are static.
+- Assets per target: `<binary>-vX.Y.Z-<target>.tar.gz` with one top-level directory of the same name, plus `<archive>.sha256`.
+- The names follow the `cargo-binstall` defaults, so binstall needs no metadata.
+- `release` attests every archive (`gh attestation verify <archive> --repo datenkollektiv/<repo>`) and creates the Release with generated notes.
+- A re-run after a failed build uploads into the existing Release; never re-tag.
+- The workflow sets no top-level `permissions:`: `verify` and `build` take `contents: read`, `release` inherits the caller's grant above.
+- The builds restore no cargo cache.
+
+### Installing a release
+
+Consumers copy `scripts/install.sh` byte for byte, as they do the other shared scripts, and call the copy from a just recipe with a pinned tag.
+
+```just
+cli_version := "v0.2.0"
+
+# install the pinned rustyfarian-cli release into ~/.local/bin
+[group('maintenance')]
+install-cli:
+    scripts/install.sh rustyfarian-cli {{ cli_version }}
+```
+
+- `install.sh <bin> <vX.Y.Z>` maps `uname` to the target, downloads the archive and its `.sha256`, refuses on a mismatch and installs into `~/.local/bin`.
+- It accepts a full `vX.Y.Z` tag only; `v1`, a branch or `latest` is refused.
+- Never pipe a download of the script into a shell; the pinned copy in the repo is the reviewed one.
+- The checksum comes from the same Release as the archive: it catches a damaged download, and the attestation proves the origin.
+- `RUSTYFARIAN_INSTALL_DIR`, `RUSTYFARIAN_INSTALL_REPO` and `RUSTYFARIAN_INSTALL_BASE_URL` override the directory, the repo (default `datenkollektiv/<bin>`) and the asset URL.
+- `install.sh --target` prints the target of this host; hosts without a release binary fall back to `cargo install --git … --tag vX.Y.Z --locked`.
 
 ## Composite action internals
 
@@ -69,6 +140,8 @@ This repo tests its own actions on a "blink one LED" fixture that builds on ever
 - `-Zbuild-std=core` for Xtensa esp-hal and AVR, `-Zbuild-std=std,panic_abort` for ESP-IDF.
 - `smoke-targets.yml` runs one matrix job per row and runtime; each runs `just ci-blink <runtime> <chip>`.
 - `host-smoke.yml` calls `host-checks.yml` for all five checks and runs `setup-rust-just` directly.
+- `release-smoke.yml` calls `release-binaries.yml` with `dry-run: true` for the fixture's host binary `blink`, then runs `just ci-install` on each of the three runners.
+- `just install-smoke` does the same locally for this host.
 - Dependabot groups `esp-idf-*` with `embuild`, because `esp-idf-sys` is a `links` crate.
 - avr-hal is pinned by git rev `e5c8f37fe48419956e722490a82b9ca9b9fc61a2`.
 
@@ -81,7 +154,9 @@ just ci
 just blink-hal s3
 just blink-idf c6
 just blink-avr
-just act-list
+just verify
+just install-smoke
+just act fmt
 ```
 
 ## Releasing
