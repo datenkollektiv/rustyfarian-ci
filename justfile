@@ -39,6 +39,12 @@ blink-all:
     for chip in esp32 s3 c3 c6; do just blink-idf "$chip"; done
     just blink-avr
 
+# package the host blink binary like release-binaries.yml into tmp/dist and install it with scripts/install.sh
+[group('fixtures')]
+install-smoke:
+    scripts/install-smoke.sh package tmp/dist
+    scripts/install-smoke.sh check tmp/dist
+
 # --- Code Quality ----------------------------------------------------------
 
 # format the workspace and the firmware fixture sources (modifies files)
@@ -47,38 +53,72 @@ fmt:
     cargo fmt --all
     rustfmt --edition 2021 {{ fixture_sources }}
 
+# check formatting of the workspace and the firmware fixture sources without modifying files
+[group('quality')]
+fmt-check:
+    cargo fmt --all --check
+    rustfmt --check --edition 2021 {{ fixture_sources }}
+
+# lint the host workspace with warnings-as-errors
+[group('quality')]
+clippy:
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# test the host workspace
+[group('quality')]
+test:
+    cargo test --workspace --locked
+
+# cargo-deny licenses, advisories, bans and sources
+[group('quality')]
+deny:
+    cargo deny check
+
+# cargo-audit advisories
+[group('quality')]
+audit:
+    cargo audit
+
+# --- Gates ---------------------------------------------------------------
+
+# read-only, offline host gate: format check, clippy, test
+[group('gates')]
+verify: fmt-check clippy test
+
+# format, then verify (modifies files; local use only)
+[group('gates')]
+pre-commit: fmt verify
+
+# verify, then deny; cargo-audit and the firmware fixtures run as `just ci-audit` and `just blink-all`
+[group('gates')]
+ci: verify deny
+
 # --- CI ------------------------------------------------------------------
 # Each GitHub Actions job runs exactly one ci-* recipe.
 
 # CI job: check formatting of the workspace and the firmware fixture sources
 [group('ci')]
-ci-fmt:
-    cargo fmt --all --check
-    rustfmt --check --edition 2021 {{ fixture_sources }}
+ci-fmt: fmt-check
 
 # CI job: lint the host workspace with warnings-as-errors
 [group('ci')]
-ci-clippy:
-    cargo clippy --workspace --all-targets --locked -- -D warnings
+ci-clippy: clippy
 
 # CI job: test the host workspace
 [group('ci')]
-ci-test:
-    cargo test --workspace --locked
+ci-test: test
 
 # CI job: cargo-deny licenses, advisories, bans and sources
 [group('ci')]
-ci-deny:
-    cargo deny check
+ci-deny: deny
 
 # CI job: cargo-audit advisories
 [group('ci')]
-ci-audit:
-    cargo audit
+ci-audit: audit
 
 # CI job (host-smoke): prove setup-rust-just installed its components and tools, then lint
 [group('ci')]
-ci-setup-rust-just: && ci-clippy
+ci-setup-rust-just: && clippy
     cargo fmt --version
     cargo clippy --version
     cargo deny --version
@@ -89,9 +129,21 @@ ci-setup-rust-just: && ci-clippy
 ci-blink runtime chip:
     scripts/blink.sh "{{ runtime }}" "{{ chip }}"
 
-# run every host-smoke check locally: fmt, clippy, test, deny, audit (non-modifying)
+# CI job (release-smoke): install the blink archive for this host from `dist`; a wrong checksum must be refused
 [group('ci')]
-ci: ci-fmt ci-clippy ci-test ci-deny ci-audit
+ci-install dist="dist":
+    scripts/install-smoke.sh check "{{ dist }}"
+
+# The reusable workflows pin `@v1`; the mapping makes act run this checkout's copy instead.
+# act ignores `paths:` filters; name a toolchain-heavy job to run it (`just act blink`).
+[doc('run CI jobs with act: all host jobs, or one (`just act fmt`); needs Docker and act')]
+[group('ci')]
+act job="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for j in {{ if job == "" { "fmt clippy test deny audit" } else { job } }}; do
+        act -j "$j" --pull=false -P ubuntu-latest=catthehacker/ubuntu:act-latest --local-repository "datenkollektiv/rustyfarian-ci@v1={{ justfile_directory() }}"
+    done
 
 # --- Maintenance ---------------------------------------------------------
 
@@ -114,14 +166,6 @@ clean:
     cd fixtures/blink-esp-hal && cargo clean
     cd fixtures/blink-esp-idf && cargo clean
     cd fixtures/blink-avr && cargo clean
-
-# --- act -----------------------------------------------------------------
-
-# dry-run every workflow job with act (lists the 9 smoke-targets jobs and the host-smoke jobs)
-[group('act')]
-act-list:
-    act -n --pull=false -P ubuntu-latest=catthehacker/ubuntu:act-latest -W .github/workflows/smoke-targets.yml
-    act -n --pull=false -P ubuntu-latest=catthehacker/ubuntu:act-latest -W .github/workflows/host-smoke.yml --local-repository "datenkollektiv/rustyfarian-ci@v1={{ justfile_directory() }}"
 
 # --- Release -------------------------------------------------------------
 

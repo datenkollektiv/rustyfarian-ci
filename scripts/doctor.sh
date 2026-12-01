@@ -77,7 +77,7 @@ if command -v act >/dev/null 2>&1; then
     pass "act: $(act --version)"
     docker info >/dev/null 2>&1 && pass "docker daemon reachable" || warn "docker daemon not reachable — act needs it"
 else
-    warn "act missing — brew install act (only for just act-list)"
+    warn "act missing — brew install act (only for just act)"
 fi
 
 echo ""
