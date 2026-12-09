@@ -3,3 +3,6 @@ CLAUDE.md
 tmp/
 .DS_Store
 target/
+
+# machine-local records (wrap-up note and runbook)
+/var/

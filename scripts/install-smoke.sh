@@ -17,12 +17,16 @@ case "$mode" in
             jq -r '.packages[] | select(.name == "blink") | .version')"
         stem="blink-v$version-$target"
         cargo build --release --locked --package blink --bin blink
-        rm -rf "$dist"
-        mkdir -p "$dist/$stem"
-        cp target/release/blink README.md LICENSE "$dist/$stem/"
+        # <dist> is the caller's directory: stage in a temp dir and replace only this host's blink archives.
+        stage="$(mktemp -d)"
+        trap 'rm -rf "$stage"' EXIT
+        mkdir "$stage/$stem"
+        cp target/release/blink README.md LICENSE "$stage/$stem/"
+        mkdir -p "$dist"
+        dist="$(cd "$dist" && pwd)"
+        rm -f "$dist"/blink-v*-"$target".tar.gz "$dist"/blink-v*-"$target".tar.gz.sha256
+        COPYFILE_DISABLE=1 tar -czf "$dist/$stem.tar.gz" -C "$stage" "$stem"
         cd "$dist"
-        COPYFILE_DISABLE=1 tar -czf "$stem.tar.gz" "$stem"
-        rm -r "$stem"
         shasum -a 256 "$stem.tar.gz" >"$stem.tar.gz.sha256"
         ;;
     check)

@@ -167,6 +167,13 @@ clean:
     cd fixtures/blink-esp-idf && cargo clean
     cd fixtures/blink-avr && cargo clean
 
+# delete everything in the tmp/ scratch directory: logs, tmp/dist, test clones (asks first; `--yes` skips the question)
+[confirm('Delete everything in tmp/? [y/N]')]
+[group('maintenance')]
+clean-tmp:
+    @du -sh tmp 2>/dev/null || echo "tmp/ does not exist"
+    @if [ -d tmp ]; then find tmp -mindepth 1 -delete; fi
+
 # --- Release -------------------------------------------------------------
 
 # tag origin/main as vX.Y.Z and move its major tag (`just release 1.1.0`); asks before pushing

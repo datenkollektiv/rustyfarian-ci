@@ -1,0 +1,7 @@
+we are going to do a release with a coordinated wave this time
+Please check RUSTYFARIAN_CI=../rustyfarian-ci rustyfarian-cli wave check --wave 2026-12 for the wave to ride, does this make sense?
+your sibling rustyfarian-ws2812 is already in the middle of the adoption
+please run a quarterly /maintenance to prepare this wave, then a cut the /release
+does this make sense?
+Please also setup a remote bench tooling in this repo if missing
+Run unattended bench checks, only
