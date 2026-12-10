@@ -19,7 +19,7 @@
 [wave]
 name = "2026-12"
 date = 2026-12-03
-status = "open"           # draft -> open -> closed
+status = "closed"         # draft -> open -> closed
 previous = ""             # first wave
 
 # --- Stack wave ---------------------------------------------------------------
