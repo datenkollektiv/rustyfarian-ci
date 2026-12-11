@@ -25,7 +25,7 @@ esp32c6 = ["esp-hal/esp32c6", "esp-bootloader-esp-idf/esp32c6", "esp-println/esp
 [dependencies]
 blink = { path = "../blink" }
 # Family pins (rustyfarian-knob, ADR 006); no `defmt` features anywhere.
-esp-hal = { version = "=1.2.2" }
+esp-hal = { version = "=1.2.3" }
 esp-bootloader-esp-idf = { version = "=0.6.0", default-features = false }
 esp-println = { version = "=0.18.0", default-features = false, features = ["auto", "critical-section"] }
 
